@@ -16,7 +16,12 @@ input,select,textarea,button{font:inherit;padding:11px 14px;border:2px solid var
 button{cursor:pointer;font-weight:600;margin:4px 8px 4px 0}button:hover{border-color:var(--ink)}form button:not([type=button]){display:block;width:100%;background:var(--gold);border-color:var(--gold);color:#14161c;margin-top:12px}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);vertical-align:middle}
 label{display:block;padding:8px 0;border-bottom:1px solid var(--line)}label select{float:right;padding:4px 8px}label::after{content:'';display:block;clear:both}#msg{color:var(--red);font-weight:600}
-nav{display:flex;flex-wrap:wrap;position:sticky;top:0;background:var(--bg);padding:8px 0}nav button[aria-current=page]{background:var(--gold);border-color:var(--gold);color:#14161c}
+nav{position:fixed;top:0;right:0;bottom:0;width:240px;z-index:7;display:flex;flex-direction:column;gap:6px;padding:76px 16px 16px;overflow:auto;background:var(--card);box-shadow:-8px 0 30px #0005;transform:translateX(110%);visibility:hidden;transition:.25s}
+nav.open{transform:none;visibility:visible}nav button[aria-current=page]{background:var(--gold);border-color:var(--gold);color:#14161c}
+#menu{position:fixed;top:12px;right:12px;z-index:8;width:48px;height:48px;padding:0;margin:0;font-size:1.4rem;background:var(--gold);border-color:var(--gold);color:#14161c}
+:root[data-theme=light]{--bg:#f1f3f7;--card:#fff;--ink:#14161c;--line:#dde1ea;--red:#c8202f;color-scheme:light}
+:root[data-theme=dark]{--bg:#0f1116;--card:#1a1e27;--ink:#f2f3f6;--line:#2e3442;--red:#ff6b75;color-scheme:dark}
+#theme{margin-top:14px;background:transparent;color:#fff;border-color:#ffffff55}
 #spin{position:fixed;inset:0;display:grid;place-items:center;background:#0005;z-index:9}#spin[hidden]{display:none}
 #spin i{width:56px;height:56px;border-radius:50%;border:6px solid #fff6;border-top-color:var(--gold);animation:turn .8s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}@keyframes rise{from{opacity:0;transform:translateY(18px)}}
@@ -25,9 +30,13 @@ button{transition:transform .12s,background .2s}button:active{transform:scale(.9
 .badge{padding:3px 12px;border-radius:99px;font-size:.8rem;background:var(--gold);color:#14161c}.badge.teacher{background:#c8202f;color:#fff}.badge.admin{background:#14161c;color:#fff}
 .right{background:#2e9e5b33;font-weight:600}
 @media(prefers-reduced-motion:reduce){section>*,header{animation:none}button{transition:none}}
-</style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p></header><div id="msg" role="status"></div><div id="spin" role="progressbar" aria-label="Loading" hidden><i></i></div><main id="app"></main>
+</style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p><button id="theme" type="button"></button></header><div id="msg" role="status"></div><div id="spin" role="progressbar" aria-label="Loading" hidden><i></i></div><main id="app"></main>
 <script>
 const db=supabase.createClient('https://ckpdvaqwbnmgqrgedzxa.supabase.co','sb_publishable_ben-0ivuP1P9FlKGJ4U1ow_thTp0nPt');
+const root=document.documentElement,themeBtn=document.getElementById('theme');
+function setTheme(t){root.dataset.theme=t;themeBtn.textContent=t==='dark'?'☀ Light theme':'☾ Dark theme';try{localStorage.setItem('theme',t)}catch(e){}}
+let saved;try{saved=localStorage.getItem('theme')}catch(e){}
+setTheme(saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));themeBtn.onclick=()=>setTheme(root.dataset.theme==='dark'?'light':'dark');
 const app=document.getElementById('app'),say=t=>document.getElementById('msg').textContent=t||'';
 const el=(t,text,p=app)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;p.append(e);return e};
 const field=(f,ph,type='text',req=true)=>{const i=el(type==='area'?'textarea':'input',null,f);if(type!=='area')i.type=type;i.placeholder=ph;i.setAttribute('aria-label',ph);i.className='f';i.required=req;return i};
@@ -51,8 +60,9 @@ async function load(){
    const rows=att.filter(a=>ls.some(l=>l.id===a.lesson_id)),ans=rows.filter(a=>a.confirmed!==null),rated=rows.filter(a=>a.rating);
    const same=ls.filter(l=>new Date(l.created_at).toLocaleDateString('en-CA')===l.held_on).length;
    const c=el('article');el('h3',t.name,c);el('p',`Lessons logged: ${ls.length}\nLogged same day: ${same} of ${ls.length}\nStudents who confirmed it held: ${ans.filter(a=>a.confirmed).length} of ${ans.length} replies (${rows.length-ans.length} waiting)\nAverage rating: ${rated.length?(rated.reduce((s,a)=>s+a.rating,0)/rated.length).toFixed(1)+' / 5':'none yet'}`,c)}
-  el('h2','People');
-  for(const p of people.filter(p=>p.id!==uid)){const l=el('label',p.name+' ');const s=el('select',null,l);['student','teacher','admin'].forEach(x=>s.add(new Option(x,x)));s.value=p.role;s.onchange=()=>run(db.from('profiles').update({role:s.value}).eq('id',p.id))}
+  for(const[title,isStudent] of [['Teachers',false],['Students',true]]){el('h2',title);const group=people.filter(p=>p.id!==uid&&(p.role==='student')===isStudent);
+   if(!group.length)el('p',`No ${title.toLowerCase()} yet. New accounts appear under Students; change their role to move them.`);
+   for(const p of group){const l=el('label',p.name+' ');const x=el('select',null,l);x.setAttribute('aria-label','Role for '+p.name);['student','teacher','admin'].forEach(v=>x.add(new Option(v,v)));x.value=p.role;x.onchange=()=>run(db.from('profiles').update({role:x.value}).eq('id',p.id))}}
  }
  if(me.role!=='student'){
   el('h2','Log a lesson');const f=el('form'),d=field(f,'Date','date'),lv=field(f,'Class or level','text',false),tp=field(f,'What was taught'),nt=field(f,'What happened in class','area',false),hw=field(f,'Homework','area',false);
@@ -74,14 +84,16 @@ async function load(){
  await extras(me,people,att);
  paginate();
 }
-const PAGE={'Teacher scorecard':'Dashboard','Key indicators':'Dashboard','People':'People','Student details':'People','Log a lesson':'Lessons','Lessons':'Lessons','Delete a lesson':'Lessons','Payments':'Payments','Quizzes':'Quizzes','Results':'Quizzes'};
+const PAGE={'Teacher scorecard':'Dashboard','Key indicators':'Dashboard','Teachers':'Teachers','Students':'Students','Student details':'Students','Log a lesson':'Lessons','Lessons':'Lessons','Delete a lesson':'Lessons','Payments':'Payments','Quizzes':'Quizzes','Results':'Quizzes'};
 let current='';
 function paginate(){
  const pages={};let page=null;
  for(const node of [...app.children]){if(node.tagName==='H2'){const k=PAGE[node.textContent];page=pages[k]||(pages[k]=document.createElement('section'))}if(page)page.append(node)}
- const nav=el('nav'),names=['Dashboard','Lessons','Payments','Quizzes','People'].filter(n=>pages[n]);if(!pages[current])current=names[0];
- const open=n=>{busy(true);setTimeout(()=>busy(false),350);current=n;say();names.forEach(k=>pages[k].hidden=k!==n);[...nav.children].forEach(b=>b.setAttribute('aria-current',b.textContent===n?'page':'false'));scrollTo(0,0)};
- names.forEach(n=>btn(n,()=>open(n),nav));names.forEach(n=>app.append(pages[n]));open(current);
+ const extra=[...app.children].filter(n=>n.tagName==='BUTTON'),nav=el('nav'),names=['Dashboard','Lessons','Payments','Quizzes','Teachers','Students'].filter(n=>pages[n]);if(!pages[current])current=names[0];
+ const menu=btn('☰',()=>toggle(!nav.classList.contains('open')),app);menu.id='menu';menu.setAttribute('aria-label','Menu');
+ const toggle=o=>{nav.classList.toggle('open',o);menu.textContent=o?'✕':'☰';menu.setAttribute('aria-expanded',o)};
+ const open=n=>{toggle(false);busy(true);setTimeout(()=>busy(false),350);current=n;say();names.forEach(k=>pages[k].hidden=k!==n);[...nav.children].forEach(b=>b.setAttribute('aria-current',b.textContent===n?'page':'false'));scrollTo(0,0)};
+ names.forEach(n=>btn(n,()=>open(n),nav));nav.append(...extra);names.forEach(n=>app.append(pages[n]));open(current);
 }
 
 async function upload(bucket,folder,file){const path=folder+'/'+Date.now()+'.'+file.name.split('.').pop();busy(true);const{error}=await db.storage.from(bucket).upload(path,file);busy(false);if(error){say(error.message);return null}return path}
