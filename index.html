@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Klassenbuch</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f1f3f7;--card:#fff;--ink:#14161c;--mut:#5b6270;--line:#dde1ea;--red:#c8202f;--gold:#ffc62b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1116;--card:#1a1e27;--ink:#f2f3f6;--mut:#a7aebc;--line:#2e3442;--red:#ff6b75;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+header{background:#14161c;color:#fff;padding:36px max(16px,calc(50% - 320px)) 30px;border-bottom:8px solid var(--gold);box-shadow:0 8px 0 #c8202f;margin-bottom:28px}
+h1,h2,h3{font-family:'Bricolage Grotesque',sans-serif;line-height:1.1}h1{font-size:clamp(2.6rem,12vw,4.2rem);margin:0;letter-spacing:-.03em}header p{margin:6px 0 0;color:var(--gold)}
+#app,#msg{max-width:672px;margin:auto;padding:0 16px}#app{padding-bottom:40px}h2{font-size:1.7rem;margin:32px 0 12px}h3{font-size:1.25rem;margin:0 0 6px}
+form,article{background:var(--card);border-radius:18px;padding:20px;margin-bottom:14px;box-shadow:0 6px 20px #14161c14}
+article{border-left:8px solid var(--gold)}article:nth-of-type(3n+2){border-left-color:var(--red)}article:nth-of-type(3n){border-left-color:var(--ink)}article p{margin:6px 0;white-space:pre-wrap}
+input,select,textarea,button{font:inherit;padding:11px 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.f{display:block;width:100%;margin-bottom:10px}textarea{min-height:80px}
+button{cursor:pointer;font-weight:600;margin:4px 8px 4px 0}button:hover{border-color:var(--ink)}form button:not([type=button]){display:block;width:100%;background:var(--gold);border-color:var(--gold);color:#14161c;margin-top:12px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);vertical-align:middle}
+label{display:block;padding:8px 0;border-bottom:1px solid var(--line)}label select{float:right;padding:4px 8px}label::after{content:'';display:block;clear:both}#msg{color:var(--red);font-weight:600}
+</style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p></header><div id="msg" role="status"></div><main id="app"></main>
+<script>
+const db=supabase.createClient('https://ckpdvaqwbnmgqrgedzxa.supabase.co','sb_publishable_ben-0ivuP1P9FlKGJ4U1ow_thTp0nPt');
+const app=document.getElementById('app'),say=t=>document.getElementById('msg').textContent=t||'';
+const el=(t,text,p=app)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;p.append(e);return e};
+const field=(f,ph,type='text',req=true)=>{const i=el(type==='area'?'textarea':'input',null,f);if(type!=='area')i.type=type;i.placeholder=ph;i.setAttribute('aria-label',ph);i.className='f';i.required=req;return i};
+const btn=(text,fn,p)=>{const b=el('button',text,p);b.type='button';b.onclick=fn;return b};
+async function run(q){const{error}=await q;if(error){say(error.message);return false}say();await show();return true}
+function login(){app.replaceChildren();const f=el('form'),n=field(f,'Full name (new accounts only)','text',false),m=field(f,'Email','email'),pw=field(f,'Password (6+ characters)','password');
+ el('button','Sign in',f);f.onsubmit=e=>{e.preventDefault();run(db.auth.signInWithPassword({email:m.value,password:pw.value}))};
+ btn('Create account',()=>{if(!n.value||!f.reportValidity())return say('Enter your name, email and password.');run(db.auth.signUp({email:m.value,password:pw.value,options:{data:{name:n.value}}}))},f)}
+async function show(){
+ const{data:{session}}=await db.auth.getSession();if(!session)return login();
+ const uid=session.user.id;
+ const r=await Promise.all([db.from('profiles').select(),db.from('lessons').select().order('held_on',{ascending:false}),db.from('attendance').select()]);
+ const bad=r.find(x=>x.error);if(bad)return say(bad.error.message);
+ const[people,lessons,att]=r.map(x=>x.data),me=people.find(p=>p.id===uid),name=id=>(people.find(p=>p.id===id)||{}).name||'';
+ app.replaceChildren();el('p',`${me.name} (${me.role})`);btn('Sign out',async()=>{await db.auth.signOut();login()});btn('Refresh',show);
+ if(me.role==='admin'){
+  el('h2','Teacher scorecard');
+  for(const t of people.filter(p=>p.role!=='student')){const ls=lessons.filter(l=>l.teacher_id===t.id);if(!ls.length&&t.role==='admin')continue;
+   const rows=att.filter(a=>ls.some(l=>l.id===a.lesson_id)),ans=rows.filter(a=>a.confirmed!==null),rated=rows.filter(a=>a.rating);
+   const same=ls.filter(l=>new Date(l.created_at).toLocaleDateString('en-CA')===l.held_on).length;
+   const c=el('article');el('h3',t.name,c);el('p',`Lessons logged: ${ls.length}\nLogged same day: ${same} of ${ls.length}\nStudents who confirmed it held: ${ans.filter(a=>a.confirmed).length} of ${ans.length} replies (${rows.length-ans.length} waiting)\nAverage rating: ${rated.length?(rated.reduce((s,a)=>s+a.rating,0)/rated.length).toFixed(1)+' / 5':'none yet'}`,c)}
+  el('h2','People');
+  for(const p of people.filter(p=>p.id!==uid)){const l=el('label',p.name+' ');const s=el('select',null,l);['student','teacher','admin'].forEach(x=>s.add(new Option(x,x)));s.value=p.role;s.onchange=()=>run(db.from('profiles').update({role:s.value}).eq('id',p.id))}
+ }
+ if(me.role!=='student'){
+  el('h2','Log a lesson');const f=el('form'),d=field(f,'Date','date'),lv=field(f,'Class or level','text',false),tp=field(f,'What was taught'),nt=field(f,'What happened in class','area',false),hw=field(f,'Homework','area',false);
+  d.value=new Date().toLocaleDateString('en-CA');el('strong','Tick who was present',f);
+  const boxes=people.filter(p=>p.role==='student').map(p=>{const l=el('label',null,f),c=el('input',null,l);c.type='checkbox';c.value=p.id;l.append(' '+p.name);return c});
+  const save=el('button','Save lesson',f);
+  f.onsubmit=async e=>{e.preventDefault();save.disabled=true;if(!await run(db.rpc('log_lesson',{d:d.value,lvl:lv.value,top:tp.value,nts:nt.value,hw:hw.value,marks:Object.fromEntries(boxes.map(c=>[c.value,c.checked]))})))save.disabled=false};
+ }
+ el('h2','Lessons');if(!lessons.length)el('p','No lessons yet.');
+ for(const l of lessons){const c=el('article'),rows=att.filter(a=>a.lesson_id===l.id);el('h3',l.topic,c);el('p',[l.held_on,l.level,name(l.teacher_id)].filter(Boolean).join(', '),c);
+  if(l.notes)el('p',l.notes,c);if(l.homework)el('p','Homework: '+l.homework,c);
+  if(me.role!=='student')el('p',`Present: ${rows.filter(a=>a.present).length}, absent: ${rows.filter(a=>!a.present).map(a=>name(a.student_id)).join(', ')||'none'}`,c);
+  const mine=rows.find(a=>a.student_id===uid);
+  if(me.role==='student'&&mine){const up=v=>run(db.from('attendance').update(v).match({lesson_id:l.id,student_id:uid}));
+   el('p',`You were marked ${mine.present?'present':'absent'}. Did this class hold? ${mine.confirmed===null?'':mine.confirmed?'You said yes.':'You said no.'}`,c);
+   btn('Yes',()=>up({confirmed:true}),c);btn('No',()=>up({confirmed:false}),c);
+   const s=el('select',null,c);s.setAttribute('aria-label','Rate this class');s.add(new Option('Rate this class',''));[1,2,3,4,5].forEach(n=>s.add(new Option(n+' / 5',n)));s.value=mine.rating||'';s.onchange=()=>s.value&&up({rating:+s.value})}
+ }
+}
+show();
+</script></body></html>
