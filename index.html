@@ -16,6 +16,7 @@ input,select,textarea,button{font:inherit;padding:11px 14px;border:2px solid var
 button{cursor:pointer;font-weight:600;margin:4px 8px 4px 0}button:hover{border-color:var(--ink)}form button:not([type=button]){display:block;width:100%;background:var(--gold);border-color:var(--gold);color:#14161c;margin-top:12px}
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);vertical-align:middle}
 label{display:block;padding:8px 0;border-bottom:1px solid var(--line)}label select{float:right;padding:4px 8px}label::after{content:'';display:block;clear:both}#msg{color:var(--red);font-weight:600}
+nav{display:flex;flex-wrap:wrap;position:sticky;top:0;background:var(--bg);padding:8px 0}nav button[aria-current=page]{background:var(--gold);border-color:var(--gold);color:#14161c}
 </style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p></header><div id="msg" role="status"></div><main id="app"></main>
 <script>
 const db=supabase.createClient('https://ckpdvaqwbnmgqrgedzxa.supabase.co','sb_publishable_ben-0ivuP1P9FlKGJ4U1ow_thTp0nPt');
@@ -60,6 +61,60 @@ async function show(){
    btn('Yes',()=>up({confirmed:true}),c);btn('No',()=>up({confirmed:false}),c);
    const s=el('select',null,c);s.setAttribute('aria-label','Rate this class');s.add(new Option('Rate this class',''));[1,2,3,4,5].forEach(n=>s.add(new Option(n+' / 5',n)));s.value=mine.rating||'';s.onchange=()=>s.value&&up({rating:+s.value})}
  }
+ await extras(me,people,att);
+ paginate();
+}
+const PAGE={'Teacher scorecard':'Dashboard','Key indicators':'Dashboard','People':'People','Student details':'People','Log a lesson':'Lessons','Lessons':'Lessons','Delete a lesson':'Lessons','Payments':'Payments','Quizzes':'Quizzes','Results':'Quizzes'};
+let current='';
+function paginate(){
+ const pages={};let page=null;
+ for(const node of [...app.children]){if(node.tagName==='H2'){const k=PAGE[node.textContent];page=pages[k]||(pages[k]=document.createElement('section'))}if(page)page.append(node)}
+ const nav=el('nav'),names=['Dashboard','Lessons','Payments','Quizzes','People'].filter(n=>pages[n]);if(!pages[current])current=names[0];
+ const open=n=>{current=n;say();names.forEach(k=>pages[k].hidden=k!==n);[...nav.children].forEach(b=>b.setAttribute('aria-current',b.textContent===n?'page':'false'));scrollTo(0,0)};
+ names.forEach(n=>btn(n,()=>open(n),nav));names.forEach(n=>app.append(pages[n]));open(current);
+}
+
+async function upload(bucket,folder,file){const path=folder+'/'+Date.now()+'.'+file.name.split('.').pop();const{error}=await db.storage.from(bucket).upload(path,file);if(error){say(error.message);return null}return path}
+async function extras(me,people,att){
+ const r=await Promise.all(['payments','questions','scores'].map(t=>db.from(t).select().order('id')));
+ const bad=r.find(x=>x.error);if(bad)return say(bad.error.message);
+ const[pays,qs,scores]=r.map(x=>x.data),students=people.filter(p=>p.role==='student'),money=n=>'₦'+Number(n).toLocaleString();
+ const name=id=>(people.find(p=>p.id===id)||{}).name||'',paid=id=>pays.filter(p=>p.student_id===id&&p.status==='approved').reduce((s,p)=>s+Number(p.amount),0);
+ const pct=(a,b)=>b?Math.round(a/b*100)+'%':'no data yet';
+ if(me.role==='admin'){
+  el('h2','Key indicators');const first=Object.values(scores.reduceRight((o,s)=>(o[s.student_id+s.quiz]=s,o),{}));
+  el('article',`Attendance rate: ${pct(att.filter(a=>a.present).length,att.length)}
+Average quiz score (first tries): ${pct(first.reduce((n,s)=>n+s.score/s.total,0),first.length)}
+Pass rate, 50% and above: ${pct(first.filter(s=>s.score/s.total>=.5).length,first.length)}
+Fees collected: ${money(students.reduce((n,p)=>n+paid(p.id),0))} of ${money(students.reduce((n,p)=>n+Number(p.fee),0))}
+Outstanding: ${money(students.reduce((n,p)=>n+Math.max(0,p.fee-paid(p.id)),0))}
+New students in 30 days: ${students.filter(p=>Date.now()-new Date(p.joined)<2592e6).length}`).style.whiteSpace='pre-wrap';
+  el('h2','Student details');
+  for(const p of students){const f=el('form');el('h3',p.name,f);el('p',`Paid ${money(paid(p.id))}, owes ${money(Math.max(0,p.fee-paid(p.id)))}`,f);
+   const ph=field(f,'Phone','tel',false),fee=field(f,'Total fee (₦)','number');ph.value=p.phone||'';fee.value=p.fee;fee.min=0;el('button','Save details',f);
+   f.onsubmit=e=>{e.preventDefault();run(db.from('profiles').update({phone:ph.value,fee:fee.value}).eq('id',p.id))}}
+  el('h2','Delete a lesson');const s=el('select'),{data:ls}=await db.from('lessons').select().order('held_on',{ascending:false});(ls||[]).forEach(l=>s.add(new Option(l.held_on+' '+l.topic,l.id)));
+  let sure=false;const d=btn('Delete',()=>{if(!s.value)return;if(!sure){sure=true;d.textContent='Tap again to delete';return}run(db.from('lessons').delete().eq('id',s.value))},app);s.onchange=()=>{sure=false;d.textContent='Delete'};
+ }
+ if(me.role!=='teacher'){
+  el('h2','Payments');
+  if(me.role==='student'){el('p',`Fee ${money(me.fee)}, confirmed paid ${money(paid(me.id))}`);const f=el('form'),a=field(f,'Amount paid (₦)','number'),file=field(f,'Photo or screenshot of receipt','file');a.min=1;file.accept='image/*';const b=el('button','Send receipt',f);
+   f.onsubmit=async e=>{e.preventDefault();b.disabled=true;const path=await upload('receipts',me.id,file.files[0]);if(!path||!await run(db.from('payments').insert({amount:a.value,path})))b.disabled=false}}
+  for(const p of [...pays].reverse()){const c=el('article');el('h3',money(p.amount)+(me.role==='admin'?' from '+name(p.student_id):''),c);el('p',p.created_at.slice(0,10)+', '+p.status,c);
+   btn('View receipt',async()=>{const{data,error}=await db.storage.from('receipts').createSignedUrl(p.path,300);if(error)return say(error.message);const i=el('img',null,c);i.src=data.signedUrl;i.alt='Receipt';i.style.maxWidth='100%'},c);
+   if(me.role==='admin')for(const[t,v] of [['Approve','approved'],['Reject','rejected']])btn(t,()=>run(db.from('payments').update({status:v}).eq('id',p.id)),c)}
+ }
+ el('h2','Quizzes');
+ if(me.role!=='student'){const f=el('form'),qz=field(f,'Quiz title (same title groups questions)'),pr=field(f,'Question','area'),img=field(f,'Picture (optional)','file',false),o=[1,2,3,4].map(n=>field(f,'Option '+n,'text',n<3)),ans=el('select',null,f);img.accept='image/*';ans.className='f';[1,2,3,4].forEach(n=>ans.add(new Option('Correct answer: option '+n,n)));const b=el('button','Add question',f);
+  f.onsubmit=async e=>{e.preventDefault();const opts=o.map(i=>i.value.trim());while(opts.length&&!opts.at(-1))opts.pop();if(opts.includes(''))return say('Fill the options in order, with no gaps.');b.disabled=true;let url=null;
+   if(img.files[0]){const path=await upload('questions',me.id,img.files[0]);if(!path){b.disabled=false;return}url=db.storage.from('questions').getPublicUrl(path).data.publicUrl}
+   if(!await run(db.rpc('add_question',{qz:qz.value.trim(),pr:pr.value,img:url,opts,ans:+ans.value})))b.disabled=false}}
+ for(const title of new Set(qs.map(q=>q.quiz))){const f=el('form');el('h3',title,f);const list=qs.filter(q=>q.quiz===title);
+  list.forEach((q,i)=>{el('p',`${i+1}. ${q.prompt}`,f);if(q.image){const m=el('img',null,f);m.src=q.image;m.alt='Question picture';m.style.maxWidth='100%'}
+   q.options.forEach((t,n)=>{const l=el('label',null,f),c=el('input',null,l);c.type='radio';c.name='q'+q.id;c.value=n+1;c.required=true;l.append(' '+t)});
+   if(me.role==='admin')btn('Remove question',()=>run(db.from('questions').delete().eq('id',q.id)),f)});
+  if(me.role==='student'){const b=el('button','Submit answers',f),out=el('h3',null,f);f.onsubmit=async e=>{e.preventDefault();b.disabled=true;const answers=Object.fromEntries(list.map(q=>[q.id,f.elements['q'+q.id].value]));const{data,error}=await db.rpc('submit_quiz',{qz:title,answers});if(error){b.disabled=false;return say(error.message)}out.textContent='Your score: '+data}}}
+ if(scores.length){el('h2','Results');for(const s of [...scores].reverse())el('p',`${me.role==='student'?'':name(s.student_id)+', '}${s.quiz}: ${s.score} of ${s.total}`)}
 }
 show();
 </script></body></html>
