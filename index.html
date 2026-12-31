@@ -17,24 +17,34 @@ button{cursor:pointer;font-weight:600;margin:4px 8px 4px 0}button:hover{border-c
 :focus-visible{outline:3px solid var(--red);outline-offset:2px}input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);vertical-align:middle}
 label{display:block;padding:8px 0;border-bottom:1px solid var(--line)}label select{float:right;padding:4px 8px}label::after{content:'';display:block;clear:both}#msg{color:var(--red);font-weight:600}
 nav{display:flex;flex-wrap:wrap;position:sticky;top:0;background:var(--bg);padding:8px 0}nav button[aria-current=page]{background:var(--gold);border-color:var(--gold);color:#14161c}
-</style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p></header><div id="msg" role="status"></div><main id="app"></main>
+#spin{position:fixed;inset:0;display:grid;place-items:center;background:#0005;z-index:9}#spin[hidden]{display:none}
+#spin i{width:56px;height:56px;border-radius:50%;border:6px solid #fff6;border-top-color:var(--gold);animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}@keyframes rise{from{opacity:0;transform:translateY(18px)}}
+section>*,header{animation:rise .45s ease both}section>:nth-child(3){animation-delay:.08s}section>:nth-child(4){animation-delay:.16s}section>:nth-child(n+5){animation-delay:.24s}
+button{transition:transform .12s,background .2s}button:active{transform:scale(.95)}
+.badge{padding:3px 12px;border-radius:99px;font-size:.8rem;background:var(--gold);color:#14161c}.badge.teacher{background:#c8202f;color:#fff}.badge.admin{background:#14161c;color:#fff}
+.right{background:#2e9e5b33;font-weight:600}
+@media(prefers-reduced-motion:reduce){section>*,header{animation:none}button{transition:none}}
+</style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p></header><div id="msg" role="status"></div><div id="spin" role="progressbar" aria-label="Loading" hidden><i></i></div><main id="app"></main>
 <script>
 const db=supabase.createClient('https://ckpdvaqwbnmgqrgedzxa.supabase.co','sb_publishable_ben-0ivuP1P9FlKGJ4U1ow_thTp0nPt');
 const app=document.getElementById('app'),say=t=>document.getElementById('msg').textContent=t||'';
 const el=(t,text,p=app)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;p.append(e);return e};
 const field=(f,ph,type='text',req=true)=>{const i=el(type==='area'?'textarea':'input',null,f);if(type!=='area')i.type=type;i.placeholder=ph;i.setAttribute('aria-label',ph);i.className='f';i.required=req;return i};
 const btn=(text,fn,p)=>{const b=el('button',text,p);b.type='button';b.onclick=fn;return b};
-async function run(q){const{error}=await q;if(error){say(error.message);return false}say();await show();return true}
+async function run(q){busy(true);const{error}=await q;busy(false);if(error){say(error.message);return false}say();await show();return true}
 function login(){app.replaceChildren();const f=el('form'),n=field(f,'Full name (new accounts only)','text',false),m=field(f,'Email','email'),pw=field(f,'Password (6+ characters)','password');
  el('button','Sign in',f);f.onsubmit=e=>{e.preventDefault();run(db.auth.signInWithPassword({email:m.value,password:pw.value}))};
  btn('Create account',()=>{if(!n.value||!f.reportValidity())return say('Enter your name, email and password.');run(db.auth.signUp({email:m.value,password:pw.value,options:{data:{name:n.value}}}))},f)}
-async function show(){
+let waiting=0;const busy=on=>{waiting+=on?1:-1;document.getElementById('spin').hidden=waiting<1};
+async function show(){busy(true);try{await load()}finally{busy(false)}}
+async function load(){
  const{data:{session}}=await db.auth.getSession();if(!session)return login();
  const uid=session.user.id;
  const r=await Promise.all([db.from('profiles').select(),db.from('lessons').select().order('held_on',{ascending:false}),db.from('attendance').select()]);
  const bad=r.find(x=>x.error);if(bad)return say(bad.error.message);
  const[people,lessons,att]=r.map(x=>x.data),me=people.find(p=>p.id===uid),name=id=>(people.find(p=>p.id===id)||{}).name||'';
- app.replaceChildren();el('p',`${me.name} (${me.role})`);btn('Sign out',async()=>{await db.auth.signOut();login()});btn('Refresh',show);
+ app.replaceChildren();el('p',me.name+' ').append(Object.assign(document.createElement('b'),{className:'badge '+me.role,textContent:me.role.toUpperCase()}));btn('Sign out',async()=>{await db.auth.signOut();login()});btn('Refresh',show);
  if(me.role==='admin'){
   el('h2','Teacher scorecard');
   for(const t of people.filter(p=>p.role!=='student')){const ls=lessons.filter(l=>l.teacher_id===t.id);if(!ls.length&&t.role==='admin')continue;
@@ -70,11 +80,11 @@ function paginate(){
  const pages={};let page=null;
  for(const node of [...app.children]){if(node.tagName==='H2'){const k=PAGE[node.textContent];page=pages[k]||(pages[k]=document.createElement('section'))}if(page)page.append(node)}
  const nav=el('nav'),names=['Dashboard','Lessons','Payments','Quizzes','People'].filter(n=>pages[n]);if(!pages[current])current=names[0];
- const open=n=>{current=n;say();names.forEach(k=>pages[k].hidden=k!==n);[...nav.children].forEach(b=>b.setAttribute('aria-current',b.textContent===n?'page':'false'));scrollTo(0,0)};
+ const open=n=>{busy(true);setTimeout(()=>busy(false),350);current=n;say();names.forEach(k=>pages[k].hidden=k!==n);[...nav.children].forEach(b=>b.setAttribute('aria-current',b.textContent===n?'page':'false'));scrollTo(0,0)};
  names.forEach(n=>btn(n,()=>open(n),nav));names.forEach(n=>app.append(pages[n]));open(current);
 }
 
-async function upload(bucket,folder,file){const path=folder+'/'+Date.now()+'.'+file.name.split('.').pop();const{error}=await db.storage.from(bucket).upload(path,file);if(error){say(error.message);return null}return path}
+async function upload(bucket,folder,file){const path=folder+'/'+Date.now()+'.'+file.name.split('.').pop();busy(true);const{error}=await db.storage.from(bucket).upload(path,file);busy(false);if(error){say(error.message);return null}return path}
 async function extras(me,people,att){
  const r=await Promise.all(['payments','questions','scores'].map(t=>db.from(t).select().order('id')));
  const bad=r.find(x=>x.error);if(bad)return say(bad.error.message);
@@ -113,7 +123,11 @@ New students in 30 days: ${students.filter(p=>Date.now()-new Date(p.joined)<2592
   list.forEach((q,i)=>{el('p',`${i+1}. ${q.prompt}`,f);if(q.image){const m=el('img',null,f);m.src=q.image;m.alt='Question picture';m.style.maxWidth='100%'}
    q.options.forEach((t,n)=>{const l=el('label',null,f),c=el('input',null,l);c.type='radio';c.name='q'+q.id;c.value=n+1;c.required=true;l.append(' '+t)});
    if(me.role==='admin')btn('Remove question',()=>run(db.from('questions').delete().eq('id',q.id)),f)});
-  if(me.role==='student'){const b=el('button','Submit answers',f),out=el('h3',null,f);f.onsubmit=async e=>{e.preventDefault();b.disabled=true;const answers=Object.fromEntries(list.map(q=>[q.id,f.elements['q'+q.id].value]));const{data,error}=await db.rpc('submit_quiz',{qz:title,answers});if(error){b.disabled=false;return say(error.message)}out.textContent='Your score: '+data}}}
+  const done=me.role==='student'&&scores.find(x=>x.student_id===me.id&&x.quiz===title);
+  if(done){const{data,error}=await db.rpc('quiz_review',{qz:title});if(error)say(error.message);
+   for(const k of data||[])for(const c of f.querySelectorAll(`[name=q${k.question_id}]`))if(+c.value===k.correct){c.parentNode.className='right';c.parentNode.append(' ✓ Correct answer')}
+   f.querySelectorAll('input').forEach(c=>c.disabled=true);el('h3',`Your score: ${done.score} of ${done.total}`,f)}
+  else if(me.role==='student'){const b=el('button','Submit answers',f);f.onsubmit=async e=>{e.preventDefault();b.disabled=true;const answers=Object.fromEntries(list.map(q=>[q.id,f.elements['q'+q.id].value]));if(!await run(db.rpc('submit_quiz',{qz:title,answers})))b.disabled=false}}}
  if(scores.length){el('h2','Results');for(const s of [...scores].reverse())el('p',`${me.role==='student'?'':name(s.student_id)+', '}${s.quiz}: ${s.score} of ${s.total}`)}
 }
 show();
