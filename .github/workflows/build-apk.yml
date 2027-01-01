@@ -23,6 +23,12 @@ jobs:
           sed -i 's#https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js#supabase.js#' www/index.html
           npx cap init Klassenbuch com.trilogy.klassenbuch --web-dir www
           npx cap add android
+      - name: Add the app icon
+        run: |
+          npm install -D @capacitor/assets@3
+          mkdir assets
+          cp icon.png assets/logo.png
+          npx capacitor-assets generate --android --iconBackgroundColor '#14161c' --iconBackgroundColorDark '#14161c' --splashBackgroundColor '#14161c' --splashBackgroundColorDark '#14161c'
       - name: Use the same signing key and a higher version each time
         run: |
           mkdir -p ~/.android
