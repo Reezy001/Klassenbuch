@@ -30,7 +30,17 @@ button{transition:transform .12s,background .2s}button:active{transform:scale(.9
 .badge{padding:3px 12px;border-radius:99px;font-size:.8rem;background:var(--gold);color:#14161c}.badge.teacher{background:#c8202f;color:#fff}.badge.admin{background:#14161c;color:#fff}
 .right{background:#2e9e5b33;font-weight:600}
 @media(prefers-reduced-motion:reduce){section>*,header{animation:none}button{transition:none}}
-</style></head><body><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p><button id="theme" type="button"></button></header><div id="msg" role="status"></div><div id="spin" role="progressbar" aria-label="Loading" hidden><i></i></div><main id="app"></main>
+.owe{border-left-color:var(--red);color:var(--red);font-weight:600}#new{position:fixed;left:16px;right:16px;bottom:16px;z-index:6;background:var(--gold);color:#14161c}
+#intro{position:fixed;inset:0;z-index:20;background:#14161c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;animation:leave .6s 2.6s forwards}
+#intro .word{font:800 clamp(1.8rem,9.5vw,4rem) 'Bricolage Grotesque',system-ui,sans-serif;display:flex}
+#intro b{animation:drop .6s calc(var(--i)*.07s) cubic-bezier(.2,1.6,.4,1) both}
+#intro i{height:8px;width:min(80vw,440px);background:#000;outline:1px solid #ffffff30;transform-origin:left;animation:wipe .5s 1.1s ease both}
+#intro i+i{background:#c8202f;animation-delay:1.25s}#intro i+i+i{background:#ffc62b;animation-delay:1.4s}
+#intro p{color:#ffc62b;font-size:1.3rem;animation:rise .5s 1.8s both}
+@keyframes drop{from{opacity:0;transform:translateY(-60px) rotate(-20deg)}}@keyframes wipe{from{transform:scaleX(0)}}
+@keyframes leave{to{transform:translateY(-100%);visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#intro{display:none}}
+</style></head><body><div id="intro" aria-hidden="true" onclick="this.remove()"><div class="word"><b style="--i:0">K</b><b style="--i:1">L</b><b style="--i:2">A</b><b style="--i:3">S</b><b style="--i:4">S</b><b style="--i:5">E</b><b style="--i:6">N</b><b style="--i:7">B</b><b style="--i:8">U</b><b style="--i:9">C</b><b style="--i:10">H</b></div><i></i><i></i><i></i><p>Guten Tag!</p></div><header><h1>Klassenbuch</h1><p>Guten Tag. Your German class, on record.</p><button id="theme" type="button"></button></header><div id="msg" role="status"></div><div id="spin" role="progressbar" aria-label="Loading" hidden><i></i></div><main id="app"></main>
 <script>
 const db=supabase.createClient('https://ckpdvaqwbnmgqrgedzxa.supabase.co','sb_publishable_ben-0ivuP1P9FlKGJ4U1ow_thTp0nPt');
 const root=document.documentElement,themeBtn=document.getElementById('theme');
@@ -42,7 +52,7 @@ const el=(t,text,p=app)=>{const e=document.createElement(t);if(text!=null)e.text
 const field=(f,ph,type='text',req=true)=>{const i=el(type==='area'?'textarea':'input',null,f);if(type!=='area')i.type=type;i.placeholder=ph;i.setAttribute('aria-label',ph);i.className='f';i.required=req;return i};
 const btn=(text,fn,p)=>{const b=el('button',text,p);b.type='button';b.onclick=fn;return b};
 async function run(q){busy(true);const{error}=await q;busy(false);if(error){say(error.message);return false}say();await show();return true}
-function login(){app.replaceChildren();const f=el('form'),n=field(f,'Full name (new accounts only)','text',false),m=field(f,'Email','email'),pw=field(f,'Password (6+ characters)','password');
+function login(){current='';latest=0;document.getElementById('new')?.remove();app.replaceChildren();const f=el('form'),n=field(f,'Full name (new accounts only)','text',false),m=field(f,'Email','email'),pw=field(f,'Password (6+ characters)','password');
  el('button','Sign in',f);f.onsubmit=e=>{e.preventDefault();run(db.auth.signInWithPassword({email:m.value,password:pw.value}))};
  btn('Create account',()=>{if(!n.value||!f.reportValidity())return say('Enter your name, email and password.');run(db.auth.signUp({email:m.value,password:pw.value,options:{data:{name:n.value}}}))},f)}
 let waiting=0;const busy=on=>{waiting+=on?1:-1;document.getElementById('spin').hidden=waiting<1};
@@ -59,7 +69,7 @@ async function load(){
   for(const t of people.filter(p=>p.role!=='student')){const ls=lessons.filter(l=>l.teacher_id===t.id);if(!ls.length&&t.role==='admin')continue;
    const rows=att.filter(a=>ls.some(l=>l.id===a.lesson_id)),ans=rows.filter(a=>a.confirmed!==null),rated=rows.filter(a=>a.rating);
    const same=ls.filter(l=>new Date(l.created_at).toLocaleDateString('en-CA')===l.held_on).length;
-   const c=el('article');el('h3',t.name,c);el('p',`Lessons logged: ${ls.length}\nLogged same day: ${same} of ${ls.length}\nStudents who confirmed it held: ${ans.filter(a=>a.confirmed).length} of ${ans.length} replies (${rows.length-ans.length} waiting)\nAverage rating: ${rated.length?(rated.reduce((s,a)=>s+a.rating,0)/rated.length).toFixed(1)+' / 5':'none yet'}`,c)}
+   const c=el('article');el('h3',t.name,c);el('p',`Lessons logged: ${ls.length}\nTeacher acknowledged: ${ls.filter(l=>l.ack_at).length} of ${ls.length}\nHeadcount matches register: ${ls.filter(l=>l.ack_at&&l.headcount===att.filter(a=>a.lesson_id===l.id&&a.present).length).length} of ${ls.filter(l=>l.ack_at).length}\nLogged same day: ${same} of ${ls.length}\nStudents who confirmed it held: ${ans.filter(a=>a.confirmed).length} of ${ans.length} replies (${rows.length-ans.length} waiting)\nAverage rating: ${rated.length?(rated.reduce((s,a)=>s+a.rating,0)/rated.length).toFixed(1)+' / 5':'none yet'}`,c)}
   for(const[title,isStudent] of [['Teachers',false],['Students',true]]){el('h2',title);const group=people.filter(p=>p.id!==uid&&(p.role==='student')===isStudent);
    if(!group.length)el('p',`No ${title.toLowerCase()} yet. New accounts appear under Students; change their role to move them.`);
    for(const p of group){const l=el('label',p.name+' ');const x=el('select',null,l);x.setAttribute('aria-label','Role for '+p.name);['student','teacher','admin'].forEach(v=>x.add(new Option(v,v)));x.value=p.role;x.onchange=()=>run(db.from('profiles').update({role:x.value}).eq('id',p.id))}}
@@ -75,21 +85,45 @@ async function load(){
  for(const l of lessons){const c=el('article'),rows=att.filter(a=>a.lesson_id===l.id);el('h3',l.topic,c);el('p',[l.held_on,l.level,name(l.teacher_id)].filter(Boolean).join(', '),c);
   if(l.notes)el('p',l.notes,c);if(l.homework)el('p','Homework: '+l.homework,c);
   if(me.role!=='student')el('p',`Present: ${rows.filter(a=>a.present).length}, absent: ${rows.filter(a=>!a.present).map(a=>name(a.student_id)).join(', ')||'none'}`,c);
+  if(me.role!=='student'){
+   if(l.ack_at)el('p',`✓ Teacher acknowledged: class held, ${l.headcount} turned up`,c);
+   else if(l.teacher_id===uid){const n=el('input',null,c);n.type='number';n.min=0;n.placeholder='Number who turned up';n.setAttribute('aria-label',n.placeholder);
+    btn('Acknowledge class held',()=>{if(n.value==='')return say('Enter the number of students who turned up.');run(db.rpc('ack_class',{l:l.id,n:+n.value}))},c)}
+   else el('p','Waiting for the teacher to acknowledge.',c)}
   const mine=rows.find(a=>a.student_id===uid);
   if(me.role==='student'&&mine){const up=v=>run(db.from('attendance').update(v).match({lesson_id:l.id,student_id:uid}));
-   el('p',`You were marked ${mine.present?'present':'absent'}. Did this class hold? ${mine.confirmed===null?'':mine.confirmed?'You said yes.':'You said no.'}`,c);
-   btn('Yes',()=>up({confirmed:true}),c);btn('No',()=>up({confirmed:false}),c);
+   el('p',`You were marked ${mine.present?'present':'absent'}. Please acknowledge: did this class hold? ${mine.confirmed===null?'':mine.confirmed?'You said yes.':'You said no.'}`,c);
+   btn('Yes, it held',()=>up({confirmed:true}),c);btn('No, it did not',()=>up({confirmed:false}),c);
    const s=el('select',null,c);s.setAttribute('aria-label','Rate this class');s.add(new Option('Rate this class',''));[1,2,3,4,5].forEach(n=>s.add(new Option(n+' / 5',n)));s.value=mine.rating||'';s.onchange=()=>s.value&&up({rating:+s.value})}
  }
  await extras(me,people,att);
  paginate();
 }
-const PAGE={'Teacher scorecard':'Dashboard','Key indicators':'Dashboard','Teachers':'Teachers','Students':'Students','Student details':'Students','Log a lesson':'Lessons','Lessons':'Lessons','Delete a lesson':'Lessons','Payments':'Payments','Quizzes':'Quizzes','Results':'Quizzes'};
+let latest=0;
+async function updates(me,att,paid,money){
+ const{data,error}=await db.from('notices').select().order('id',{ascending:false}).limit(20);if(error)return say(error.message);
+ app.dataset.news=me.role==='student'?'Home':'Updates';const key='seen-'+me.id;let seen=0;try{seen=+localStorage.getItem(key)||0;localStorage.setItem(key,data[0]?.id||0)}catch(e){}
+ latest=data[0]?.id||0;document.getElementById('new')?.remove();
+ const student=me.role==='student';el('h2',student?'Home':'Updates');
+ if(student){const owe=me.fee-paid(me.id);
+  if(owe>0)el('article',`⚠ You have a balance of ${money(owe)} to pay. Fee: ${money(me.fee)}, paid: ${money(paid(me.id))}.`).className='owe';
+  else if(me.fee>0)el('article','✓ Your fees are fully paid.');
+  const due=att.filter(a=>a.student_id===me.id&&a.confirmed===null).length;if(due)el('article',`${due} class(es) waiting for your acknowledgement. Open Lessons.`)}
+ else{const f=el('form'),t=field(f,'Write an update for students','area');t.maxLength=1000;const b=el('button','Post update',f);f.onsubmit=async e=>{e.preventDefault();b.disabled=true;if(!await run(db.from('notices').insert({body:t.value})))b.disabled=false}}
+ if(!data.length)el('p','No updates yet.');
+ for(const n of data){const c=el('article');el('p',(n.id>seen?'🔔 NEW: ':'')+n.body,c);el('small',new Date(n.created_at).toLocaleString(),c);if(me.role==='admin')btn('Remove',()=>run(db.from('notices').delete().eq('id',n.id)),c)}
+}
+setInterval(async()=>{
+ const{data:{session}}=await db.auth.getSession();if(!session||document.getElementById('new'))return;
+ const{data}=await db.from('notices').select('id').order('id',{ascending:false}).limit(1);
+ if(data?.[0]?.id>latest){const b=btn('🔔 New update. Tap to view',()=>{current=app.dataset.news;show()},document.body);b.id='new'}
+},30000);
+const PAGE={'Home':'Home','Updates':'Updates','Teacher scorecard':'Dashboard','Key indicators':'Dashboard','Teachers':'Teachers','Students':'Students','Student details':'Students','Log a lesson':'Lessons','Lessons':'Lessons','Delete a lesson':'Lessons','Payments':'Payments','Quizzes':'Quizzes','Results':'Quizzes'};
 let current='';
 function paginate(){
  const pages={};let page=null;
  for(const node of [...app.children]){if(node.tagName==='H2'){const k=PAGE[node.textContent];page=pages[k]||(pages[k]=document.createElement('section'))}if(page)page.append(node)}
- const extra=[...app.children].filter(n=>n.tagName==='BUTTON'),nav=el('nav'),names=['Dashboard','Lessons','Payments','Quizzes','Teachers','Students'].filter(n=>pages[n]);if(!pages[current])current=names[0];
+ const extra=[...app.children].filter(n=>n.tagName==='BUTTON'),nav=el('nav'),names=['Home','Dashboard','Updates','Lessons','Payments','Quizzes','Teachers','Students'].filter(n=>pages[n]);if(!pages[current])current=names[0];
  const menu=btn('☰',()=>toggle(!nav.classList.contains('open')),app);menu.id='menu';menu.setAttribute('aria-label','Menu');
  const toggle=o=>{nav.classList.toggle('open',o);menu.textContent=o?'✕':'☰';menu.setAttribute('aria-expanded',o)};
  const open=n=>{toggle(false);busy(true);setTimeout(()=>busy(false),350);current=n;say();names.forEach(k=>pages[k].hidden=k!==n);[...nav.children].forEach(b=>b.setAttribute('aria-current',b.textContent===n?'page':'false'));scrollTo(0,0)};
@@ -103,6 +137,7 @@ async function extras(me,people,att){
  const[pays,qs,scores]=r.map(x=>x.data),students=people.filter(p=>p.role==='student'),money=n=>'₦'+Number(n).toLocaleString();
  const name=id=>(people.find(p=>p.id===id)||{}).name||'',paid=id=>pays.filter(p=>p.student_id===id&&p.status==='approved').reduce((s,p)=>s+Number(p.amount),0);
  const pct=(a,b)=>b?Math.round(a/b*100)+'%':'no data yet';
+ await updates(me,att,paid,money);
  if(me.role==='admin'){
   el('h2','Key indicators');const first=Object.values(scores.reduceRight((o,s)=>(o[s.student_id+s.quiz]=s,o),{}));
   el('article',`Attendance rate: ${pct(att.filter(a=>a.present).length,att.length)}
@@ -114,7 +149,9 @@ New students in 30 days: ${students.filter(p=>Date.now()-new Date(p.joined)<2592
   el('h2','Student details');
   for(const p of students){const f=el('form');el('h3',p.name,f);el('p',`Paid ${money(paid(p.id))}, owes ${money(Math.max(0,p.fee-paid(p.id)))}`,f);
    const ph=field(f,'Phone','tel',false),fee=field(f,'Total fee (₦)','number');ph.value=p.phone||'';fee.value=p.fee;fee.min=0;el('button','Save details',f);
-   f.onsubmit=e=>{e.preventDefault();run(db.from('profiles').update({phone:ph.value,fee:fee.value}).eq('id',p.id))}}
+   f.onsubmit=e=>{e.preventDefault();run(db.from('profiles').update({phone:ph.value,fee:fee.value}).eq('id',p.id))};
+   const amt=el('input',null,f);amt.type='number';amt.min=1;amt.className='f';amt.placeholder='Amount just paid (₦)';amt.setAttribute('aria-label',amt.placeholder);
+   let sending=false;btn('Record payment',async()=>{if(sending)return;if(!(+amt.value>0))return say('Enter the amount paid.');sending=true;if(!await run(db.rpc('record_payment',{s:p.id,amt:+amt.value})))sending=false},f)}
   el('h2','Delete a lesson');const s=el('select'),{data:ls}=await db.from('lessons').select().order('held_on',{ascending:false});(ls||[]).forEach(l=>s.add(new Option(l.held_on+' '+l.topic,l.id)));
   let sure=false;const d=btn('Delete',()=>{if(!s.value)return;if(!sure){sure=true;d.textContent='Tap again to delete';return}run(db.from('lessons').delete().eq('id',s.value))},app);s.onchange=()=>{sure=false;d.textContent='Delete'};
  }
@@ -123,7 +160,7 @@ New students in 30 days: ${students.filter(p=>Date.now()-new Date(p.joined)<2592
   if(me.role==='student'){el('p',`Fee ${money(me.fee)}, confirmed paid ${money(paid(me.id))}`);const f=el('form'),a=field(f,'Amount paid (₦)','number'),file=field(f,'Photo or screenshot of receipt','file');a.min=1;file.accept='image/*';const b=el('button','Send receipt',f);
    f.onsubmit=async e=>{e.preventDefault();b.disabled=true;const path=await upload('receipts',me.id,file.files[0]);if(!path||!await run(db.from('payments').insert({amount:a.value,path})))b.disabled=false}}
   for(const p of [...pays].reverse()){const c=el('article');el('h3',money(p.amount)+(me.role==='admin'?' from '+name(p.student_id):''),c);el('p',p.created_at.slice(0,10)+', '+p.status,c);
-   btn('View receipt',async()=>{const{data,error}=await db.storage.from('receipts').createSignedUrl(p.path,300);if(error)return say(error.message);const i=el('img',null,c);i.src=data.signedUrl;i.alt='Receipt';i.style.maxWidth='100%'},c);
+   if(p.path)btn('View receipt',async()=>{const{data,error}=await db.storage.from('receipts').createSignedUrl(p.path,300);if(error)return say(error.message);const i=el('img',null,c);i.src=data.signedUrl;i.alt='Receipt';i.style.maxWidth='100%'},c);
    if(me.role==='admin')for(const[t,v] of [['Approve','approved'],['Reject','rejected']])btn(t,()=>run(db.from('payments').update({status:v}).eq('id',p.id)),c)}
  }
  el('h2','Quizzes');
